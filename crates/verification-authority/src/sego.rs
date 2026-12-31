@@ -47,6 +47,13 @@ pub struct SegoMapperPolicy {
     pub finding_evidence: BTreeMap<String, SegoFindingEvidenceBinding>,
 }
 
+impl SegoMapperPolicy {
+    pub(crate) fn supports_review_contract(&self) -> bool {
+        self.contract_id == SEGO_REVIEW_ARTIFACT_CONTRACT_ID
+            && self.contract_revision == SEGO_REVIEW_ARTIFACT_CONTRACT_REVISION
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct SegoMappedResult {
     pub criterion_result: CriterionResult,
@@ -197,6 +204,9 @@ pub fn map_sego_review(
     bytes: &[u8],
     policy: &SegoMapperPolicy,
 ) -> Result<SegoMappedResult, SegoMapError> {
+    if !policy.supports_review_contract() {
+        return Err(SegoMapError::ProfileMismatch);
+    }
     let review: ReviewArtifact =
         serde_json::from_slice(bytes).map_err(|_| SegoMapError::InvalidJson)?;
     validate_review(&review, policy)?;

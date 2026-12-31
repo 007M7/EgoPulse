@@ -1213,6 +1213,19 @@ async fn envelope_output_source_maps_the_artifact_named_by_stdout() {
         output_source: CheckerOutputSource::EnvelopeArtifactPath,
         checker_output_sink: Some(Arc::clone(&sink) as Arc<dyn CheckerOutputSink>),
     };
+    // Neither an incompatible contract nor a model declared as a positive
+    // acceptance checker may consume the execution or produce artifacts.
+    let mut stale = plan.clone();
+    stale.mapper_policy.contract_revision -= 1;
+    let mut unsafe_acceptance = plan.clone();
+    unsafe_acceptance.mapper_policy.positive_acceptance = true;
+    for invalid in [stale, unsafe_acceptance] {
+        assert!(matches!(
+            coordinator.execute_one(invalid).await,
+            Err(GovernedVerificationExecutionError::InvalidPlan)
+        ));
+        assert!(sink.captured("review").is_none());
+    }
     let completed = coordinator
         .execute_one(plan)
         .await
@@ -2132,6 +2145,23 @@ fn profile_ref(profile: &CheckerProfile) -> ContractReference {
         &profile.checker_version,
         &profile.profile_digest_sha256,
     )
+}
+
+#[test]
+fn mapper_rejects_other_contract_ids_and_stale_or_future_revisions() {
+    let policy = mapper_policy();
+    let mut wrong_id = policy.clone();
+    wrong_id.contract_id = "unrelated.artifact/v1".to_owned();
+    let mut stale = policy.clone();
+    stale.contract_revision -= 1;
+    let mut future = policy.clone();
+    future.contract_revision += 1;
+    for incompatible in [wrong_id, stale, future] {
+        assert!(matches!(
+            map_sego_review(&sego_review_with_zero_findings(), &incompatible),
+            Err(SegoMapError::ProfileMismatch)
+        ));
+    }
 }
 
 #[test]

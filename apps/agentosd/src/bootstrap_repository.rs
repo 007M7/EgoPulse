@@ -7,6 +7,7 @@ mod repository_tests;
 use super::*;
 use crate::artifact::DerivedWorkspaceAdmissionHandle;
 use crate::founder_material::FounderSupportingMaterialPolicy;
+use crate::verification_harness::CodexReviewHarness;
 use crate::verification_material::{
     RepositoryVerificationMaterialPolicy, RepositoryVerificationMaterialResolver,
 };
@@ -358,15 +359,20 @@ impl RepositoryVerificationConfig {
                 Arc::clone(&material),
                 output,
                 RepositoryVerificationCheckerConfig {
-                    codex: process,
                     model: self.review.model.clone().ok_or_else(invalid)?,
                     scope_profile_id: self.scope.checker_profile_id.clone(),
                     tests_profile_id: self.tests.checker_profile_id.clone(),
                     review_profile_id: self.review.checker_profile_id.clone(),
                     max_prompt_bytes: self.max_prompt_bytes,
                     max_output_bytes: self.max_output_bytes,
-                    probe_profile_ref: native.native.workflow.capability_profile_ref.clone(),
                 },
+                Box::new(
+                    CodexReviewHarness::new(
+                        process,
+                        native.native.workflow.capability_profile_ref.clone(),
+                    )
+                    .map_err(ProductionBootstrapError::InvalidConfiguration)?,
+                ),
             )
             .map_err(ProductionBootstrapError::InvalidConfiguration)?,
         );

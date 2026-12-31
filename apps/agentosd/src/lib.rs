@@ -115,6 +115,7 @@ mod verdict;
 mod verdict_consumer;
 mod verdict_expiry;
 mod verification;
+mod verification_harness;
 mod verification_material;
 #[cfg(test)]
 mod verification_material_tests;
