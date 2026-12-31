@@ -9,6 +9,8 @@ publish = false
 serde_json.workspace = true
 
 [dev-dependencies]
+egopulse-domain-contracts.workspace = true
+egopulse-dsh-adapter.workspace = true
 egopulse-harness-adapter.workspace = true
 egopulse-opencode-adapter.workspace = true
 tempfile = "3.27.0"

@@ -1,6 +1,8 @@
 //! Test-only ACP peer for process-level adapter checks. No model, network or Worker.
 #![forbid(unsafe_code)]
 
+mod dispatch;
+
 use serde_json::{Value, json};
 use std::env;
 use std::io::{self, BufRead, Write};
@@ -19,6 +21,9 @@ fn reply(request: &Value, result: Value) {
 }
 
 fn main() {
+    if env::args().nth(1).as_deref() == Some("dispatch") {
+        return dispatch::serve();
+    }
     let scenario = env::var("EGOPULSE_READ_ONLY_SCENARIO").expect("fixture scenario");
     let policy: Value =
         serde_json::from_str(&env::var("OPENCODE_CONFIG_CONTENT").unwrap()).unwrap();

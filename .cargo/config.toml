@@ -8,6 +8,7 @@ test-core = [
     "--exclude", "egopulse-contract-rust-codegen",
     "--test", "config_check",
     "--test", "read_only_cognition",
+    "--test", "dispatch_isolation",
     "--test", "task_authority_g4_02",
     "--test", "task_recovery_and_cancellation_g4_12",
     "--test", "memory_authority",

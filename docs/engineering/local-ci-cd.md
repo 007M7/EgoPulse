@@ -22,14 +22,24 @@ excludes TUI, Desktop and the code generator. It deliberately includes
 storage, verification intake, capture and recovery. Selecting `--lib` and
 `--bins` alone would omit the Authority integration tests. A new integration
 test is discovered by the full gate even when absent from this short list.
-The [test-only ACP peer](../../tools/acp-test-peer/) exercises the real
-OpenCode adapter over stdio without sharing the Memory Worker's interpreter.
-Run just these scenarios with
-`cargo test --locked -p egopulse-acp-test-peer --test read_only_cognition`.
+The [test-only ACP peer](../../tools/acp-test-peer/) exercises the OpenCode
+and DSH adapters over stdio without sharing the Memory Worker's interpreter.
+Run `cargo test --locked -p egopulse-acp-test-peer --tests` to check read-only
+turns, delivery uncertainty and isolation between successive dispatches.
 The peer is excluded from product packaging.
 
 The core commands never write packaging evidence. They do not demonstrate
 a Worker-free installation or a live Provider call.
+
+On a bare checkout, pnpm can install workspace dependencies before running
+a script. For a check without a Node package installation, run these commands
+directly. Cargo still needs the locked Rust dependencies and native build tools.
+
+```powershell
+node --test scripts/workspace-rules.test.mjs
+node scripts/check-boundaries.mjs
+cargo test-core
+```
 
 [Local CI](../../scripts/local-ci.ps1) checks for the installed pnpm manifest,
 then runs the repository checks. It syncs and tests the locked Memory Worker
