@@ -1,147 +1,105 @@
 # Local CI/CD and repository classification
 
-## Decision
+## Choose the smallest useful check
 
-The repository keeps a complete GitHub Actions CI/CD workflow for pull requests,
-`main` pushes and release tags. The local Windows x64 path provides a complete
-reproduction gate and commit-bound candidate evidence. Inspect actual current
-Actions results: a historical quota/billing exception does not make a present
-Rust, contract or packaging failure non-blocking. Required remote checks must
-pass on the current head before integration; an unavailable service must be
-reported separately from a failed check. Release operations produce an unsigned,
-commit-bound Windows early-access candidate; they do not imply code signing or
-a production release.
+Use a fresh PowerShell process from the repository root. Rust and SQLCipher
+prerequisites are listed in [Contributing](../../CONTRIBUTING.md). For pnpm
+commands use Node 24, pnpm 11.21.0 and `pnpm install --frozen-lockfile` once
+per checkout. For integration use uv and CPython 3.14. The Rust suites share
+build targets, processes and IPC fixtures. Run one gate at a time.
 
-The two repositories have different classifications:
-
-| Repository | Classification | Permitted content |
+| Change | Command | Result |
 | --- | --- | --- |
-| `EgoPulse` | Product implementation | Source, contracts, generated bindings, tests, public implementation ADRs and operator documentation required to build or maintain the product |
-| `founder-agent-os` | Private governance | Founder decisions, Gate records, review evidence, methodology, research synthesis, planning and governance automation |
+| Rust logic, no Worker environment | `cargo test-core` | Core library and binary tests, selected integration tests |
+| Dependency edges and source rules | `pnpm run check:boundaries` | Negative controls, Cargo workspace graph and source scan |
+| Both of the above | `pnpm run ci:core` | Fast development feedback only |
+| Contract or client changes | `pnpm run check` | Public boundary, dependency rules, contracts, code generation, Windows package integrity and TypeScript |
+| Integration or packaging | `pnpm run ci:local` | Full Rust workspace, installer, all three Python projects and repository checks |
+| Include the Desktop frontend | `pnpm run ci:full` | Local CI with an additional frontend build |
 
-Private governance material must not be copied into `EgoPulse`. `pnpm run check:public-boundary` fails when tracked files appear under a reserved private-governance root or use a credential-bearing file type. This keeps the implementation repository suitable for later publication without relying on deleting reachable Git history.
+The [Cargo alias](../../.cargo/config.toml) lists the focused targets. It
+excludes TUI, Desktop and the code generator. It deliberately includes
+storage, verification intake, capture and recovery. Selecting `--lib` and
+`--bins` alone would omit the Authority integration tests. A new integration
+test is discovered by the full gate even when absent from this short list.
+The [test-only ACP peer](../../tools/acp-test-peer/) exercises the real
+OpenCode adapter over stdio without sharing the Memory Worker's interpreter.
+Run just these scenarios with
+`cargo test --locked -p egopulse-acp-test-peer --test read_only_cognition`.
+The peer is excluded from product packaging.
 
-## Local fast pre-push check
+The core commands never write packaging evidence. They do not demonstrate
+a Worker-free installation or a live Provider call.
 
-Install the repository hook once per clone or worktree:
+[Local CI](../../scripts/local-ci.ps1) checks for the installed pnpm manifest,
+then runs the repository checks. It syncs and tests the locked Memory Worker
+**before** the Rust fixtures that launch its interpreter. It respects an
+explicit `UV_CACHE_DIR` and otherwise uses `.cache/uv`. The other Workers
+have independent projects. To run [the Rust gate](../../scripts/check-rust.ps1)
+directly on a new checkout, prepare that interpreter first.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File setup-memory-worker.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-rust.ps1
+```
+
+## Push and integration
+
+Install the tracked hook once in each independent clone.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-git-hooks.ps1
-```
-
-The tracked hook runs the fast, non-release check:
-
-- `git diff --check`;
-- repository boundaries, contracts, generated bindings and TypeScript checks.
-
-This deliberately does not compile and test the complete Rust workspace on every push; that expensive full gate runs once locally for a development or release-candidate boundary. When Actions capacity is available, the same gate is reproduced remotely.
-
-Run the fast check directly with:
-
-```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/pre-push-check.ps1
 ```
 
-## Local full CI
+The hook checks staged and unstaged diff integrity and runs `pnpm run check`.
+Keep the full local result with the change. On Windows, if the Git transport
+or the hook shell fails, inspect the selected transport and process proxy.
+The repository's [GitHub push helper](../../scripts/push-github.ps1) runs the
+same pre-push gate, then uses GitHub CLI credentials for that process.
+Use `pnpm run push:github -- -DryRun` first. Keep credentials out of URLs and
+logs. Avoid global transport changes.
 
-Run the complete local reproduction gate only when working offline, diagnosing a failure, or validating a risky Rust change:
+[GitHub Actions](../../.github/workflows/ci.yml) runs Rust, TypeScript/contracts
+and Python checks on pull requests, main pushes and version tags. Inspect the
+actual results for the current revision before integration. A service outage
+and a failing test need different follow-up. A previous quota exception
+does not waive current required checks.
 
-```powershell
-pnpm run ci:local
-```
+## Evidence and Windows packaging
 
-Bootstrap a new checkout once with `pnpm install --frozen-lockfile`. The recurring gate verifies Git diff integrity, Node manifest/lock consistency without reinstalling an already materialized dependency tree, repository boundaries, contracts, generated code, TypeScript, the Desktop frontend, the complete Rust workspace, and all three Python projects, including the Memory/RAG Worker. Missing or stale installed packages fail closed in the TypeScript or Desktop steps. Machine-readable evidence is written beneath `.local-ci/evidence/` and is intentionally ignored by Git.
+Both integration profiles record a timestamped file and `latest.json` in
+`.local-ci/evidence/`. These files are ignored by Git. A dirty development
+run can pass tests. Local CD requires a clean checkout and a successful
+schema 2 report for the exact commit and native Windows x64 MSVC target.
+[The evidence reader](../../scripts/ci-evidence.ps1) checks the profile, status,
+clean start and finish, and the complete ordered step list. A Desktop
+candidate requires the full profile. Rerun local CI for older reports or
+after changing the source. These checks address accidental reuse of
+different runs. A local JSON file provides no signed provenance.
 
-Why keep a tracked fast hook: it catches contract and boundary failures before a push without duplicating the long full Rust job. Git hooks can still be bypassed with `--no-verify`; local full-CI evidence supports candidate validation, while available remote required checks remain integration requirements.
+- `pnpm run cd:local` runs local CI, packages the Windows candidate and
+  verifies the directory and archive it just created.
+- `pnpm run cd:local:skip-ci` reuses eligible local evidence for the same
+  clean revision.
+- `pnpm run package:windows` only packages. With no CI evidence supplied,
+  it cannot establish a verified local CD result.
 
-## Local CD
+The Windows package includes the CLI, TUI, daemon, configuration templates,
+locked Memory Worker sources, Python bindings and setup scripts. The verifier
+checks the binaries, TUI probe, missing configuration handling, Worker profile
+and package inventory. The result is an unsigned engineering candidate.
+Signing, SBOM, release approval and Provider admission remain separate.
 
-Create a release candidate with:
+The remote Windows build requires the three jobs from the same workflow
+run. Manual dispatch with `publish_candidate=true` creates a candidate
+artifact. A `v*` tag also publishes a prerelease. Normal pushes and pull
+requests should never be used to infer release approval.
 
-```powershell
-pnpm run cd:local
-```
+## Repository classification
 
-`pnpm run cd:local` is an offline reproduction command. It runs local CI once,
-calls the shared Windows packaging script, and automatically verifies the exact
-candidate directory and archive it just produced. If local CI has already
-passed for the same clean `HEAD`, use `pnpm run cd:local:skip-ci` to avoid
-rerunning it. The first candidate packages the shared kernel as three Windows
-x64 binaries: `agentosd.exe`, `egopulse.exe` and `egopulse-tui.exe`, plus public
-configuration templates, the locked Memory/RAG Worker source, generated Python
-contract consumers and the setup script required for first-run setup. Desktop
-packaging is an explicit later-phase opt-in via
-`scripts/package-windows.ps1 -IncludeDesktop`. The packaging script requires a
-clean worktree, uses an external CPython 3.14 + uv runtime, includes dependency
-locks and available CI evidence, generates per-file SHA-256 hashes, and creates
-a ZIP plus an archive hash beneath `.artifacts/release-candidate/`. The
-packaging-only command is `pnpm run package:windows`; it does not imply package
-verification unless the verifier is invoked separately.
-
-The package verifier exercises all three binary help paths, the non-interactive
-TUI foundation probe and the daemon's missing-configuration fail-closed path.
-It also verifies the locked production Memory Worker profile without installing
-the evaluation-only `fastembed` dependency. The candidate is explicitly
-classified as `unsigned-release-candidate`. It must not be represented as a
-production release. Code signing, SBOM generation, protected release approval
-and remote provenance attestation remain release-Gate requirements.
-
-## GitHub CI/CD
-
-`.github/workflows/ci.yml` runs three parallel CI jobs—Rust, TypeScript/contracts and Python—on pull requests, `main` pushes and `v*` tags. The `windows-cd` job is conditional: it requires those same three jobs from the current workflow run, then runs only the optimized Windows release build and packaging step. It does not rerun `local-ci.ps1` or the full test suite. While the Actions quota is exhausted, a failed or unavailable remote run is recorded as informational; it does not replace the successful local evidence used for development and candidate packaging.
-
-For a candidate without creating a release tag, use the workflow-dispatch input `publish_candidate=true`; the package is uploaded as a workflow artifact. Pushing a `v*` tag additionally creates a GitHub prerelease with the ZIP and `.sha256` file. Until a code-signing certificate exists, the release remains explicitly unsigned and must document SmartScreen risk.
-
-This gives the normal path:
-
-```text
-local fast check -> local full CI -> local Windows CD candidate
-
-When GitHub Actions capacity is available, the equivalent remote path is:
-
-local fast check -> one remote CI run -> dependent remote Windows CD
-```
-
-The release build is not a duplicate test gate: it produces optimized binaries that the debug/test CI job does not produce. Within the first CD path, only the three CLI/TUI/kernel binaries are compiled; the Tauri CLI installer path and desktop frontend are intentionally not invoked until the desktop vertical is ready. Local full CI/CD remains an opt-in diagnostic and offline path.
-
-## Windows Git transport incident
-
-If a task shows a Windows dialog for `git-remote-https.exe` with an
-application error, inspect the transport before retrying the task. This is a
-Git TLS/proxy process failure, not an EgoPulse contract or Rust test failure.
-The affected setup has been observed with Git's global `schannel` backend and
-an injected local `HTTPS_PROXY`.
-
-Use the following one-shot diagnostic first; it does not change repository
-state or print credentials:
-
-```powershell
-git config --show-origin --get http.sslbackend
-[Environment]::GetEnvironmentVariable('HTTPS_PROXY', 'Process')
-```
-
-For a GitHub push, use the repository's controlled PowerShell entry point. It
-runs the same pre-push check explicitly, avoids the failing POSIX hook process,
-and reads the GitHub CLI token only in memory. Never put a token in a remote URL
-or commit it to configuration:
-
-```powershell
-pnpm run push:github
-pnpm run push:github -- -DryRun
-```
-
-If the local proxy is intentionally running, the equivalent one-shot transport
-override is:
-
-```powershell
-git -c core.hooksPath=NUL `
-  -c http.sslBackend=openssl `
-  -c http.proxy=http://127.0.0.1:7897 `
-  -c https.proxy=http://127.0.0.1:7897 `
-  push origin HEAD:<branch>
-```
-
-If the proxy is not intended for the current task, remove it from the task's
-process environment and retry. A persistent global backend change is an
-operator decision and must be tested against other Git remotes before being
-made; it is not part of EgoPulse's runtime or release contract.
+Keep product code, contracts, generated bindings, public implementation
+decisions and operator documentation in EgoPulse. Keep private governance,
+approval records, research, raw runtime material and personal data outside
+the product repository. [ADR 0001](../decisions/0001-repository-boundary.md)
+describes this boundary.

@@ -1,8 +1,11 @@
 # EgoPulse implementation architecture
 
 - Status: governed work loop implemented; production admission is held per Provider/Harness route
-- Date: 2026-08-27
+- Original baseline: 2026-08-27
 - Decision owner: Founder
+
+Use the [implementation notes index](docs/architecture/README.md) to trace
+current decisions back to the experiments that informed them.
 
 ## Source and responsibility
 
@@ -64,6 +67,33 @@ technical `ReturnReceipt` exists. Empty or size-truncated candidates are held fo
 does not record an Attempt return, perform verification or commit a Step; those remain explicit
 Collaboration/Sego stages after technical evidence intake.
 
+## From execution to a decision
+
+The [repository checker](apps/agentosd/src/verification_repository.rs)
+resolves the sealed inputs for one task and work revision.
+[Deterministic checks](apps/agentosd/src/verification_repository/deterministic.rs)
+evaluate scope and command receipts without invoking a model. Each supervised command needs
+its own independent record. An observed exit mismatch is a counterexample.
+A timeout or missing record leaves a gap in coverage. When both occur, the
+discrepancy retains only the refuting evidence and the missing result remains
+unverified.
+
+For read-only review, [the host](apps/agentosd/src/verification_harness.rs)
+checks the requested checker, execution identity and limits. It seals the
+probe before allowing a call. The [native connector](apps/agentosd/src/verification_harness/codex.rs)
+binds protocol-specific thread, turn, terminal status and output. The host
+rechecks the execution, requested model, size and content address before
+linking a model-call receipt. A diagnostic can explain an unavailable
+checker. It cannot establish that a model ran or that a review passed.
+[Review mapping](apps/agentosd/src/verification_repository/review.rs) binds
+the response to the current execution and merges any command prerequisites.
+
+An unknown delivery or capture failure holds the existing run for
+[reconciliation](crates/verification-authority/src/execution.rs). Preserve
+the dispatch and fence. Only the owning service can decide whether it is
+safe to retry. Verification records discrepancies and coverage separately
+from [the user decision](docs/engineering/repository-work-loop.md#submit-a-decision).
+
 ## Language boundaries
 
 | Runtime | Owns | Must not own |
@@ -80,7 +110,10 @@ Collaboration/Sego stages after technical evidence intake.
 - Local session boundary: account-level peer identity is resolved by a trusted policy adapter into a logical principal and permissions; sessions are process-ephemeral, connection/account-bound, expiring and revocable. An OS SID/UID never implies Founder identity.
 - Shared three-surface client kernel: G4-08C C1 provides the independent Rust `client-kernel` crate with digest-bound profiles, surface-neutral session/request state, typed authorization preflight and complete-snapshot replay/reset handling. It does not own facts or final authorization.
 - Shared profile interpretation: G4-08C C2 moves digest verification, profile parsing and fail-closed RPC/oneof authorization lookup into the framework-neutral `domain-contracts::profiles` boundary. Client and server consume that one interpreter; framework types still cannot enter `domain-contracts`.
-- Local API gateway: G4-08C C2/C3 is exercised by the real CLI/TUI C5 fixtures over Windows Named Pipe; the default production provider bootstrap remains open.
+- The local API gateway is exercised by the CLI/TUI process fixtures over
+  Windows Named Pipe. [Bootstrap](apps/agentosd/src/bootstrap.rs) checks
+  configured Provider and Harness pairs. Admission of an execution route
+  confers no admission on a separate review connector.
 - Supervised Worker/Harness transport: the Codex App Server official native protocol adapter and durable Adapter Edge are implemented for V-01; additional Harness protocols remain separate adapter units.
 - Codex production adapter: `crates/codex-adapter` is a production
   Harness admitted for GPT and DeepSeek. It is selected
@@ -143,6 +176,24 @@ Collaboration/Sego stages after technical evidence intake.
   Provider/Harness route is admitted separately in the composition
   allowlist, so Kimi, GLM and any unlisted pairing cannot be wired into
   production selection.
+
+## Enforced dependency direction
+
+[Workspace checks](scripts/workspace-rules.mjs) use Cargo metadata to follow
+normal and build dependencies, including renamed, target-specific and
+optional declarations. Dev-only dependencies can join owners in integration
+tests. Task, Memory and Context live inside `cognition-runtime`. Collaboration
+lives in `local-ide-control`. The remaining owners use `*-authority` crates.
+The daemon composes them. The local read model owns its projection store,
+and the shared Harness adapter owns durable Adapter Edge receipts. Neither
+database transfers ownership of Task or Memory facts. A package graph
+cannot enforce isolation between modules in the same
+crate. Storage and process tests exercise those boundaries.
+
+The Memory retrieval port accepts a configured supervised process. When no
+Worker is configured, a retrieval request returns unavailable. Explicit work
+without Memory still requires a source. Changing the retrieval policy would
+affect context and evidence, so it is outside the scope of test selection.
 
 ## Repository rules
 
