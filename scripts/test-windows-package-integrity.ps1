@@ -4,6 +4,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 . (Join-Path $PSScriptRoot 'windows-package-integrity.ps1')
+. (Join-Path $PSScriptRoot 'ci-evidence.ps1')
 
 function Assert-Condition {
     param([bool]$Condition, [string]$Message)
@@ -23,6 +24,52 @@ function Assert-Throws {
     }
     throw "$Label unexpectedly succeeded"
 }
+
+# A plausible overall result with a missing Worker or failed Rust step must
+# not become local packaging evidence. Exercise the same reader CD calls.
+function New-TestCiEvidence {
+    param([switch]$Full)
+    $names = @('git-diff-integrity', 'locked-node-manifest', 'contracts-boundaries-typescript')
+    if ($Full) { $names += 'desktop-frontend' }
+    $names += @('python-memory-rag', 'rust-workspace', 'python-foundation-probe', 'python-contract-bindings')
+    return [pscustomobject]@{
+        schema_version = 2
+        status = 'passed'
+        commit = 'fixture'
+        target_triple = 'x86_64-pc-windows-msvc'
+        profile = if ($Full) { 'full' } else { 'local' }
+        worktree_dirty_at_start = $false
+        worktree_dirty_at_finish = $false
+        failure = $null
+        steps = @($names | ForEach-Object { [pscustomobject]@{name = $_; status = 'passed'} })
+    }
+}
+
+$expectedCi = @{ Commit = 'fixture'; Target = 'x86_64-pc-windows-msvc' }
+Assert-EgoPulseLocalCiEvidence -Evidence (New-TestCiEvidence) @expectedCi
+Assert-EgoPulseLocalCiEvidence -Evidence (New-TestCiEvidence -Full) @expectedCi -IncludeDesktop
+Assert-Throws {
+    Assert-EgoPulseLocalCiEvidence -Evidence (New-TestCiEvidence) @expectedCi -IncludeDesktop
+} 'profile' 'Desktop requires full CI'
+foreach ($invalid in @(
+    @{ profile = 'core' }, @{ commit = 'prior' }, @{ target_triple = 'x86_64-unknown-linux-gnu' },
+    @{ status = 'failed' }, @{ worktree_dirty_at_start = $true }, @{ worktree_dirty_at_finish = $true },
+    @{ worktree_dirty_at_start = 0 }, @{ schema_version = 1 }, @{ failure = 'interrupted' },
+    @{ schema_version = '2' }, @{ status = @('passed') }, @{ profile = @('local') }
+)) {
+    $ci = New-TestCiEvidence
+    $key = @($invalid.Keys)[0]
+    $ci.$key = $invalid[$key]
+    Assert-Throws { Assert-EgoPulseLocalCiEvidence -Evidence $ci @expectedCi } 'local CI' $key
+}
+$ci = New-TestCiEvidence
+$ci.steps = $ci.steps[0..5]
+Assert-Throws { Assert-EgoPulseLocalCiEvidence -Evidence $ci @expectedCi } 'steps' 'Missing worker'
+$ci = New-TestCiEvidence
+$ci.steps[4].status = 'failed'
+Assert-Throws { Assert-EgoPulseLocalCiEvidence -Evidence $ci @expectedCi } 'rust-workspace' 'Failed step'
+$ci.steps[4] = $ci.steps[3]
+Assert-Throws { Assert-EgoPulseLocalCiEvidence -Evidence $ci @expectedCi } 'rust-workspace' 'Duplicate step'
 
 function Write-TestText {
     param([string]$Path, [string]$Value)
