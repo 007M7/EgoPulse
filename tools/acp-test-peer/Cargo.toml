@@ -1,0 +1,21 @@
+[package]
+name = "egopulse-acp-test-peer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+serde_json.workspace = true
+
+[dev-dependencies]
+egopulse-harness-adapter.workspace = true
+egopulse-opencode-adapter.workspace = true
+tempfile = "3.27.0"
+tokio.workspace = true
+
+[[bin]]
+name = "egopulse-acp-test-peer"
+path = "src/main.rs"
+test = false
+bench = false
