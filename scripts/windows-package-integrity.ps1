@@ -829,6 +829,15 @@ function Compare-EgoPulsePackageTrees {
     }
 }
 
+function Restore-EgoPulseProcessVariable {
+    param([string]$Name, $Value)
+
+    # Some PowerShell hosts bind $null to the empty string for .NET calls.
+    # A missing path must remain absent even when the host supports empty values.
+    if ($null -eq $Value) { $Value = [NullString]::Value }
+    [Environment]::SetEnvironmentVariable($Name, $Value, 'Process')
+}
+
 function Invoke-EgoPulseRestoredEnvironment {
     param([Parameter(Mandatory = $true)][scriptblock]$Action)
 
@@ -838,7 +847,7 @@ function Invoke-EgoPulseRestoredEnvironment {
         & $Action
     }
     finally {
-        [Environment]::SetEnvironmentVariable('PYTHONPATH', $pythonPath, 'Process')
-        [Environment]::SetEnvironmentVariable('EGOPULSE_USER_CONFIG', $userConfig, 'Process')
+        Restore-EgoPulseProcessVariable 'PYTHONPATH' $pythonPath
+        Restore-EgoPulseProcessVariable 'EGOPULSE_USER_CONFIG' $userConfig
     }
 }

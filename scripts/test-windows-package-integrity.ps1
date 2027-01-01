@@ -481,8 +481,8 @@ try {
     } 'intentional-environment-failure' 'environment failure propagation'
     Assert-Condition ($env:PYTHONPATH -ceq 'before-python' -and $env:EGOPULSE_USER_CONFIG -ceq 'before-config') 'environment was not restored after failure'
 
-    [Environment]::SetEnvironmentVariable('PYTHONPATH', $null, 'Process')
-    [Environment]::SetEnvironmentVariable('EGOPULSE_USER_CONFIG', $null, 'Process')
+    [Environment]::SetEnvironmentVariable('PYTHONPATH', [NullString]::Value, 'Process')
+    [Environment]::SetEnvironmentVariable('EGOPULSE_USER_CONFIG', [NullString]::Value, 'Process')
     Invoke-EgoPulseRestoredEnvironment {
         $env:PYTHONPATH = 'temporary-python'
         $env:EGOPULSE_USER_CONFIG = 'temporary-config'
@@ -497,11 +497,21 @@ try {
     } 'intentional-absent-environment-failure' 'absent environment failure propagation'
     Assert-Condition (-not (Test-Path Env:PYTHONPATH) -and -not (Test-Path Env:EGOPULSE_USER_CONFIG)) 'absent environment variables were not restored after failure'
 
+    [Environment]::SetEnvironmentVariable('PYTHONPATH', '', 'Process')
+    if (Test-Path Env:PYTHONPATH) {
+        Invoke-EgoPulseRestoredEnvironment {
+            $env:PYTHONPATH = 'temporary'
+            $env:EGOPULSE_USER_CONFIG = 'temporary'
+        }
+        Assert-Condition ((Test-Path Env:PYTHONPATH) -and $env:PYTHONPATH -ceq '' -and
+            !(Test-Path Env:EGOPULSE_USER_CONFIG)) 'empty and absent environment values were conflated'
+    }
+
     Write-Output 'windows_package_integrity_test=passed'
 }
 finally {
-    [Environment]::SetEnvironmentVariable('PYTHONPATH', $originalPythonPath, 'Process')
-    [Environment]::SetEnvironmentVariable('EGOPULSE_USER_CONFIG', $originalUserConfig, 'Process')
+    Restore-EgoPulseProcessVariable 'PYTHONPATH' $originalPythonPath
+    Restore-EgoPulseProcessVariable 'EGOPULSE_USER_CONFIG' $originalUserConfig
     if (Test-Path -LiteralPath $testRoot) {
         $resolved = [IO.Path]::GetFullPath((Resolve-Path -LiteralPath $testRoot).Path).TrimEnd('\', '/')
         $expectedPrefix = "$temporaryBase\egopulse-package-integrity-test-"
