@@ -238,6 +238,20 @@ $originalPythonPath = [Environment]::GetEnvironmentVariable('PYTHONPATH', 'Proce
 $originalUserConfig = [Environment]::GetEnvironmentVariable('EGOPULSE_USER_CONFIG', 'Process')
 try {
     $null = New-Item -ItemType Directory -Path $testRoot
+    $operatorRoot = Join-Path $testRoot 'offline guides'
+    $null = New-EgoPulseExclusiveDirectory -LiteralPath $operatorRoot
+    Copy-EgoPulseOperatorGuides -RepositoryRoot (Split-Path -Parent $PSScriptRoot) -PackageRoot $operatorRoot
+    $index = Get-Content -LiteralPath (Join-Path $operatorRoot 'README.md') -Raw -Encoding utf8
+    $paths = @([regex]::Matches($index, '\[[^\]]+\]\(([^)]+)\)') | ForEach-Object {
+        ConvertTo-EgoPulsePackagePath -Path $_.Groups[1].Value
+    })
+    Assert-Condition ($paths -ccontains 'WINDOWS-EARLY-ACCESS.md' -and
+        $paths -ccontains 'docs/product/personal-agent-usage.md') 'install or Chinese guide is unreachable'
+    $shipped = @(Get-EgoPulsePackageFileInventory -PackageRoot $operatorRoot | ForEach-Object { $_.Path })
+    foreach ($path in $paths) {
+        Assert-Condition ($shipped -ccontains $path) "offline guide link does not resolve: $path"
+    }
+
     $happy = New-TestPackage -Path (Join-Path $testRoot 'fixture-package')
     $manifestResult = Test-EgoPulsePackageManifest -PackageRoot $happy
     Assert-Condition ($manifestResult.Entries.Count -eq 3) 'happy manifest did not cover every non-manifest file'
@@ -481,8 +495,8 @@ try {
     } 'intentional-environment-failure' 'environment failure propagation'
     Assert-Condition ($env:PYTHONPATH -ceq 'before-python' -and $env:EGOPULSE_USER_CONFIG -ceq 'before-config') 'environment was not restored after failure'
 
-    [Environment]::SetEnvironmentVariable('PYTHONPATH', $null, 'Process')
-    [Environment]::SetEnvironmentVariable('EGOPULSE_USER_CONFIG', $null, 'Process')
+    [Environment]::SetEnvironmentVariable('PYTHONPATH', [NullString]::Value, 'Process')
+    [Environment]::SetEnvironmentVariable('EGOPULSE_USER_CONFIG', [NullString]::Value, 'Process')
     Invoke-EgoPulseRestoredEnvironment {
         $env:PYTHONPATH = 'temporary-python'
         $env:EGOPULSE_USER_CONFIG = 'temporary-config'
@@ -497,11 +511,21 @@ try {
     } 'intentional-absent-environment-failure' 'absent environment failure propagation'
     Assert-Condition (-not (Test-Path Env:PYTHONPATH) -and -not (Test-Path Env:EGOPULSE_USER_CONFIG)) 'absent environment variables were not restored after failure'
 
+    [Environment]::SetEnvironmentVariable('PYTHONPATH', '', 'Process')
+    if (Test-Path Env:PYTHONPATH) {
+        Invoke-EgoPulseRestoredEnvironment {
+            $env:PYTHONPATH = 'temporary'
+            $env:EGOPULSE_USER_CONFIG = 'temporary'
+        }
+        Assert-Condition ((Test-Path Env:PYTHONPATH) -and $env:PYTHONPATH -ceq '' -and
+            !(Test-Path Env:EGOPULSE_USER_CONFIG)) 'empty and absent environment values were conflated'
+    }
+
     Write-Output 'windows_package_integrity_test=passed'
 }
 finally {
-    [Environment]::SetEnvironmentVariable('PYTHONPATH', $originalPythonPath, 'Process')
-    [Environment]::SetEnvironmentVariable('EGOPULSE_USER_CONFIG', $originalUserConfig, 'Process')
+    Restore-EgoPulseProcessVariable 'PYTHONPATH' $originalPythonPath
+    Restore-EgoPulseProcessVariable 'EGOPULSE_USER_CONFIG' $originalUserConfig
     if (Test-Path -LiteralPath $testRoot) {
         $resolved = [IO.Path]::GetFullPath((Resolve-Path -LiteralPath $testRoot).Path).TrimEnd('\', '/')
         $expectedPrefix = "$temporaryBase\egopulse-package-integrity-test-"

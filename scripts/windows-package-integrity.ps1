@@ -319,6 +319,39 @@ function Copy-EgoPulsePublicTreeExclusively {
     return $DestinationRoot
 }
 
+function Copy-EgoPulseOperatorGuides {
+    param(
+        [Parameter(Mandatory = $true)][string]$RepositoryRoot,
+        [Parameter(Mandatory = $true)][string]$PackageRoot
+    )
+
+    # Keep the offline index and the files it points to in one list.
+    $guides = [ordered]@{
+        'WINDOWS-EARLY-ACCESS.md' = 'Install and start EgoPulse'
+        'docs/product/personal-agent-usage.md' = 'Personal Agent guide (Chinese)'
+        'config/README.md' = 'Configure a repository and its acceptance checks'
+        'docs/engineering/repository-work-loop.md' = 'Run a task and inspect its evidence'
+        'SECURITY.md' = 'Security and privacy'
+        'docs/engineering/local-key-recovery.md' = 'Recover local keys'
+    }
+    foreach ($directory in 'config', 'docs', 'docs/engineering', 'docs/product') {
+        $null = New-EgoPulseExclusiveDirectory -LiteralPath (Join-Path $PackageRoot $directory)
+    }
+    $lines = @(
+        '# EgoPulse for Windows'
+        ''
+        'This unsigned Windows x64 candidate includes the CLI, TUI and local daemon.'
+        'See `BUILD-METADATA.json` for the exact version and commit.'
+        ''
+        foreach ($path in $guides.Keys) {
+            Copy-EgoPulseFileExclusively -SourcePath (Join-Path $RepositoryRoot $path) -DestinationPath (Join-Path $PackageRoot $path)
+            "- [$($guides[$path])]($path)"
+        }
+    )
+    Write-EgoPulseTextFileExclusively -LiteralPath (Join-Path $PackageRoot 'README.md') `
+        -Value (($lines -join [Environment]::NewLine) + [Environment]::NewLine) -Encoding ([Text.UTF8Encoding]::new($false))
+}
+
 function Assert-EgoPulseSingleLinkFile {
     param(
         [Parameter(Mandatory = $true)][IO.FileInfo]$File,
@@ -829,6 +862,15 @@ function Compare-EgoPulsePackageTrees {
     }
 }
 
+function Restore-EgoPulseProcessVariable {
+    param([string]$Name, $Value)
+
+    # Some PowerShell hosts bind $null to the empty string for .NET calls.
+    # A missing path must remain absent even when the host supports empty values.
+    if ($null -eq $Value) { $Value = [NullString]::Value }
+    [Environment]::SetEnvironmentVariable($Name, $Value, 'Process')
+}
+
 function Invoke-EgoPulseRestoredEnvironment {
     param([Parameter(Mandatory = $true)][scriptblock]$Action)
 
@@ -838,7 +880,7 @@ function Invoke-EgoPulseRestoredEnvironment {
         & $Action
     }
     finally {
-        [Environment]::SetEnvironmentVariable('PYTHONPATH', $pythonPath, 'Process')
-        [Environment]::SetEnvironmentVariable('EGOPULSE_USER_CONFIG', $userConfig, 'Process')
+        Restore-EgoPulseProcessVariable 'PYTHONPATH' $pythonPath
+        Restore-EgoPulseProcessVariable 'EGOPULSE_USER_CONFIG' $userConfig
     }
 }

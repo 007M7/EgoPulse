@@ -1,4 +1,4 @@
-param()
+param([string]$DebugRoot)
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -114,7 +114,14 @@ Write-Output 'process_commands=available'
 }
 
 $repositoryRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
-$debugRoot = Join-Path $repositoryRoot 'target/debug'
+if (!$DebugRoot) {
+    # Standalone checks may follow a normal, unscoped cargo build.
+    $target = Join-Path $repositoryRoot 'target'
+    if ($env:CARGO_TARGET_DIR) { $target = $env:CARGO_TARGET_DIR }
+    elseif ($env:CARGO_BUILD_TARGET_DIR) { $target = $env:CARGO_BUILD_TARGET_DIR }
+    if ($env:CARGO_BUILD_TARGET) { $target = Join-Path $target $env:CARGO_BUILD_TARGET }
+    $DebugRoot = Join-Path $target 'debug'
+}
 $requiredBinaries = @('agentosd.exe', 'egopulse.exe', 'egopulse-tui.exe')
 foreach ($binary in $requiredBinaries) {
     $binaryPath = Join-Path $debugRoot $binary

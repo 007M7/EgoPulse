@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 . (Join-Path $PSScriptRoot 'windows-package-integrity.ps1')
-. (Join-Path $PSScriptRoot 'ci-evidence.ps1')
+. (Join-Path $PSScriptRoot 'cargo-output.ps1')
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Set-Location -LiteralPath $repoRoot
@@ -75,6 +75,7 @@ if (-not [string]::IsNullOrWhiteSpace($CiEvidencePath)) {
 # Phase 1 ships the shared kernel through agentosd, CLI and TUI. Desktop is a
 # later vertical; keep an explicit opt-in for a future desktop candidate so
 # the first release does not accidentally claim desktop feature completeness.
+$layout = Get-EgoPulseCargoLayout -Cargo $cargo
 $cargoArguments = @(
     'build',
     '--release',
@@ -82,7 +83,7 @@ $cargoArguments = @(
     '-p', 'egopulse-agentosd',
     '-p', 'egopulse-cli',
     '-p', 'egopulse-tui'
-)
+) + $layout.Options
 if ($IncludeDesktop) {
     Invoke-External pnpm --filter '@egopulse/desktop' run build
     $cargoArguments += @('-p', 'egopulse-desktop')
@@ -118,34 +119,28 @@ if ($IncludeDesktop) {
     $binaries += 'egopulse-desktop.exe'
 }
 foreach ($binary in $binaries) {
-    $source = Join-Path $repoRoot "target/release/$binary"
+    $source = Join-Path $layout.Binaries "release/$binary"
     if (-not (Test-Path -LiteralPath $source)) {
         throw "Expected release binary is missing: $source"
     }
     Copy-EgoPulseFileExclusively -SourcePath $source -DestinationPath (Join-Path $binRoot $binary)
 }
 
-foreach ($source in @('README.md', 'SECURITY.md', 'WINDOWS-EARLY-ACCESS.md', 'setup-memory-worker.ps1', 'install-egopulse.ps1', 'egopulse-keys.ps1')) {
+foreach ($source in @('setup-memory-worker.ps1', 'install-egopulse.ps1', 'egopulse-keys.ps1')) {
     Copy-EgoPulseFileExclusively -SourcePath $source -DestinationPath (Join-Path $candidateRoot (Split-Path -Leaf $source))
 }
-$configRoot = Join-Path $candidateRoot 'config'
-$null = New-EgoPulseExclusiveDirectory -LiteralPath $configRoot
+Copy-EgoPulseOperatorGuides -RepositoryRoot $repoRoot -PackageRoot $candidateRoot
 foreach ($source in @(
     'config/agentos-config.example.json',
-    'config/README.md',
     'config/artifact-authority.md',
     'config/memory-authority.md',
     'config/verification-worker.example.json'
 )) {
-    Copy-EgoPulseFileExclusively -SourcePath $source -DestinationPath (Join-Path $configRoot (Split-Path -Leaf $source))
+    Copy-EgoPulseFileExclusively -SourcePath $source -DestinationPath (Join-Path $candidateRoot $source)
 }
 foreach ($source in @('Cargo.lock', 'pnpm-lock.yaml')) {
     Copy-EgoPulseFileExclusively -SourcePath $source -DestinationPath (Join-Path $manifestRoot (Split-Path -Leaf $source))
 }
-$operatorDocsRoot = Join-Path $candidateRoot 'docs/engineering'
-$null = New-Item -ItemType Directory -Path $operatorDocsRoot
-Copy-EgoPulseFileExclusively -SourcePath 'docs/engineering/repository-work-loop.md' -DestinationPath (Join-Path $operatorDocsRoot 'repository-work-loop.md')
-Copy-EgoPulseFileExclusively -SourcePath 'docs/engineering/local-key-recovery.md' -DestinationPath (Join-Path $operatorDocsRoot 'local-key-recovery.md')
 Copy-EgoPulseFileExclusively -SourcePath 'workers/foundation-probe/uv.lock' -DestinationPath (Join-Path $manifestRoot 'foundation-probe.uv.lock')
 Copy-EgoPulseFileExclusively -SourcePath 'workers/contract-bindings/uv.lock' -DestinationPath (Join-Path $manifestRoot 'contract-bindings.uv.lock')
 

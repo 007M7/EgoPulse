@@ -4,8 +4,10 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'cargo-output.ps1')
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+Set-Location -LiteralPath $repositoryRoot
 $contractsRoot = Join-Path $repositoryRoot 'contracts'
 $contractManifestPath = Join-Path $contractsRoot 'manifest.json'
 $cacheRoot = Join-Path $repositoryRoot '.cache\contract-codegen'
@@ -24,6 +26,7 @@ $pythonToolchainExecutable = Join-Path $contractsRoot 'toolchain\python\.venv\Sc
 $cargoExecutable = if ($null -ne $cargoCommand) {
     $cargoCommand.Source
 } elseif ($IsWindows -or $env:OS -eq 'Windows_NT') {
+    $env:PATH = "$(Join-Path ([Environment]::GetFolderPath('UserProfile')) '.cargo\bin');$env:PATH"
     Join-Path ([Environment]::GetFolderPath('UserProfile')) '.cargo\bin\cargo.exe'
 } else {
     'cargo'
@@ -214,10 +217,12 @@ plugins:
         $descriptorArguments += @('--path', "contracts/$($artifact.path)")
     }
     Invoke-Checked -Executable $bufExecutable -Arguments $descriptorArguments -Failure 'Buf Rust descriptor-set build failed'
-    Invoke-Checked -Executable $cargoExecutable -Arguments @(
-        'run', '--locked', '--quiet', '-p', 'egopulse-contract-rust-codegen', '--',
+    $layout = Get-EgoPulseCargoLayout -Cargo $cargoExecutable
+    $arguments = @('run') + $layout.Options + @(
+        '--locked', '--quiet', '-p', 'egopulse-contract-rust-codegen', '--',
         $rustDescriptor, $rustStage
-    ) -Failure 'Tonic/Prost Rust service generation failed'
+    )
+    Invoke-Checked -Executable $cargoExecutable -Arguments $arguments -Failure 'Tonic/Prost Rust service generation failed'
 
     $pythonProtoFiles = @($protoArtifacts | ForEach-Object { $_.path.Substring('proto/'.Length) })
     $pythonArguments = @(

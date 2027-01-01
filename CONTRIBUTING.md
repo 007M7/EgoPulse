@@ -13,7 +13,9 @@ Technical choices must state why they fit EgoPulse constraints, what alternative
 
 ## Rust and SQLCipher checks
 
-Use `cargo test-core` for a focused check before installing the Python Workers.
+Use `cargo test-core` with a checkout-local cache before installing Python
+Workers. For a shared build drive, use the
+[isolated core launcher](docs/engineering/local-ci-cd.md#keep-checkouts-independent).
 The full Rust gate also runs integration tests that launch the locked
 Memory Worker. Prepare the interpreter on a fresh checkout.
 

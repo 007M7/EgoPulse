@@ -1,6 +1,8 @@
 param()
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'cargo-output.ps1')
+Set-Location -LiteralPath (Join-Path $PSScriptRoot '..')
 
 $cargoCommand = Get-Command cargo -ErrorAction SilentlyContinue
 $cargo = if ($cargoCommand) { $cargoCommand.Path } else { $null }
@@ -8,6 +10,7 @@ if (-not $cargo) {
     $rustupCargo = Join-Path $env:USERPROFILE '.cargo\bin\cargo.exe'
     if (Test-Path -LiteralPath $rustupCargo) {
         $cargo = $rustupCargo
+        $env:PATH = "$(Split-Path -Parent $cargo);$env:PATH"
     } else {
         throw 'Rust cargo is missing; install the rust-toolchain.toml toolchain before running this gate'
     }
@@ -30,27 +33,29 @@ Write-Output "rust_prerequisite=perl path=$perlPath"
 & $cargo fmt --all -- --check
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-& $cargo clippy --workspace --all-targets --locked -- -D warnings
+$layout = Get-EgoPulseCargoLayout -Cargo $cargo
+$buildOptions = $layout.Options
+
+& $cargo clippy @buildOptions --workspace --all-targets --locked -- -D warnings
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-& $cargo build -p egopulse-cli --bin egopulse --locked
+# Real-process tests launch all three binaries beside the test directory.
+& $cargo build @buildOptions -p egopulse-cli --bin egopulse --locked
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-# Real-process E2E tests launch both user surfaces from target/debug. Rebuild
-# both against the same negotiated contract digest before starting agentosd.
-& $cargo build -p egopulse-tui --bin egopulse-tui --locked
+& $cargo build @buildOptions -p egopulse-tui --bin egopulse-tui --locked
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-& $cargo build -p egopulse-agentosd --bin agentosd --locked
+& $cargo build @buildOptions -p egopulse-agentosd --bin agentosd --locked
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 & (Join-Path $PSScriptRoot 'test-protected-keys.ps1')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-& (Join-Path $PSScriptRoot 'test-install-egopulse.ps1')
+& (Join-Path $PSScriptRoot 'test-install-egopulse.ps1') -DebugRoot (Join-Path $layout.Binaries 'debug')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-& $cargo test --workspace --exclude egopulse-agentosd --locked
+& $cargo test @buildOptions --workspace --exclude egopulse-agentosd --locked
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # Daemon integration targets cover Verification intake, Artifact returns,
@@ -58,5 +63,5 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 # Select every target so a new integration test cannot silently miss the gate.
 # These tests own child daemons and Named Pipes, so keep each binary serial.
 # Explicitly ignored live-provider tests remain a separate acceptance step.
-& $cargo test -p egopulse-agentosd --lib --bins --tests --locked -- --test-threads=1
+& $cargo test @buildOptions -p egopulse-agentosd --lib --bins --tests --locked -- --test-threads=1
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
