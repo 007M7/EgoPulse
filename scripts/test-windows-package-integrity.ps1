@@ -238,6 +238,20 @@ $originalPythonPath = [Environment]::GetEnvironmentVariable('PYTHONPATH', 'Proce
 $originalUserConfig = [Environment]::GetEnvironmentVariable('EGOPULSE_USER_CONFIG', 'Process')
 try {
     $null = New-Item -ItemType Directory -Path $testRoot
+    $operatorRoot = Join-Path $testRoot 'offline guides'
+    $null = New-EgoPulseExclusiveDirectory -LiteralPath $operatorRoot
+    Copy-EgoPulseOperatorGuides -RepositoryRoot (Split-Path -Parent $PSScriptRoot) -PackageRoot $operatorRoot
+    $index = Get-Content -LiteralPath (Join-Path $operatorRoot 'README.md') -Raw -Encoding utf8
+    $paths = @([regex]::Matches($index, '\[[^\]]+\]\(([^)]+)\)') | ForEach-Object {
+        ConvertTo-EgoPulsePackagePath -Path $_.Groups[1].Value
+    })
+    Assert-Condition ($paths -ccontains 'WINDOWS-EARLY-ACCESS.md' -and
+        $paths -ccontains 'docs/product/personal-agent-usage.md') 'install or Chinese guide is unreachable'
+    $shipped = @(Get-EgoPulsePackageFileInventory -PackageRoot $operatorRoot | ForEach-Object { $_.Path })
+    foreach ($path in $paths) {
+        Assert-Condition ($shipped -ccontains $path) "offline guide link does not resolve: $path"
+    }
+
     $happy = New-TestPackage -Path (Join-Path $testRoot 'fixture-package')
     $manifestResult = Test-EgoPulsePackageManifest -PackageRoot $happy
     Assert-Condition ($manifestResult.Entries.Count -eq 3) 'happy manifest did not cover every non-manifest file'

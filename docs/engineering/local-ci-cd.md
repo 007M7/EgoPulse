@@ -53,6 +53,19 @@ powershell -NoProfile -ExecutionPolicy Bypass -File setup-memory-worker.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-rust.ps1
 ```
 
+## Standalone contract checks
+
+The workspace excludes [the SQLCipher crash suite](../../contracts/toolchain/fault-conformance/).
+Run `pwsh -NoProfile -File contracts/scripts/verify-faults.ps1` separately
+in a disposable clone with its own parent directory. That script puts
+Cargo caches in the parent and tests recovery after process termination.
+
+The frozen [toolchain check](../../contracts/scripts/verify-toolchain.ps1)
+regenerates its own files in place. Use a separate clone for this check too.
+Its Rust module list and Python module count predate Memory. They currently
+fail even when the product bindings pass. Keep its result separate from
+`pnpm run check` and the [contract revision process](../../contracts/IMPLEMENTATION-SSOT.md).
+
 ## Keep checkouts independent
 
 A shared Cargo directory can reuse a test executable from another checkout
@@ -102,6 +115,10 @@ and a failing test need different follow-up. A previous quota exception
 does not waive current required checks.
 
 ## Evidence and Windows packaging
+
+The archive README lists the operator guides included with the package.
+Add a guide to `Copy-EgoPulseOperatorGuides` to ship it and link it from that
+index. The repository README also links to source and development material.
 
 Both integration profiles record a timestamped file and `latest.json` in
 `.local-ci/evidence/`. These files are ignored by Git. A dirty development

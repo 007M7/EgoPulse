@@ -126,27 +126,21 @@ foreach ($binary in $binaries) {
     Copy-EgoPulseFileExclusively -SourcePath $source -DestinationPath (Join-Path $binRoot $binary)
 }
 
-foreach ($source in @('README.md', 'SECURITY.md', 'WINDOWS-EARLY-ACCESS.md', 'setup-memory-worker.ps1', 'install-egopulse.ps1', 'egopulse-keys.ps1')) {
+foreach ($source in @('setup-memory-worker.ps1', 'install-egopulse.ps1', 'egopulse-keys.ps1')) {
     Copy-EgoPulseFileExclusively -SourcePath $source -DestinationPath (Join-Path $candidateRoot (Split-Path -Leaf $source))
 }
-$configRoot = Join-Path $candidateRoot 'config'
-$null = New-EgoPulseExclusiveDirectory -LiteralPath $configRoot
+Copy-EgoPulseOperatorGuides -RepositoryRoot $repoRoot -PackageRoot $candidateRoot
 foreach ($source in @(
     'config/agentos-config.example.json',
-    'config/README.md',
     'config/artifact-authority.md',
     'config/memory-authority.md',
     'config/verification-worker.example.json'
 )) {
-    Copy-EgoPulseFileExclusively -SourcePath $source -DestinationPath (Join-Path $configRoot (Split-Path -Leaf $source))
+    Copy-EgoPulseFileExclusively -SourcePath $source -DestinationPath (Join-Path $candidateRoot $source)
 }
 foreach ($source in @('Cargo.lock', 'pnpm-lock.yaml')) {
     Copy-EgoPulseFileExclusively -SourcePath $source -DestinationPath (Join-Path $manifestRoot (Split-Path -Leaf $source))
 }
-$operatorDocsRoot = Join-Path $candidateRoot 'docs/engineering'
-$null = New-Item -ItemType Directory -Path $operatorDocsRoot
-Copy-EgoPulseFileExclusively -SourcePath 'docs/engineering/repository-work-loop.md' -DestinationPath (Join-Path $operatorDocsRoot 'repository-work-loop.md')
-Copy-EgoPulseFileExclusively -SourcePath 'docs/engineering/local-key-recovery.md' -DestinationPath (Join-Path $operatorDocsRoot 'local-key-recovery.md')
 Copy-EgoPulseFileExclusively -SourcePath 'workers/foundation-probe/uv.lock' -DestinationPath (Join-Path $manifestRoot 'foundation-probe.uv.lock')
 Copy-EgoPulseFileExclusively -SourcePath 'workers/contract-bindings/uv.lock' -DestinationPath (Join-Path $manifestRoot 'contract-bindings.uv.lock')
 
