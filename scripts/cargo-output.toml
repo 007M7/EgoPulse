@@ -1,0 +1,4 @@
+# Cargo metadata resolves this workspace key. The launchers append its
+# relative path to the effective target directory, including custom drives.
+[build]
+build-dir = "{workspace-root}/ep-ci/{workspace-path-hash}"

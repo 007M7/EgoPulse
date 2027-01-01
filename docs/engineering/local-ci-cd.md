@@ -13,7 +13,7 @@ build targets, processes and IPC fixtures. Run one gate at a time.
 | Rust logic, no Worker environment | `cargo test-core` | Core library and binary tests, selected integration tests |
 | Dependency edges and source rules | `pnpm run check:boundaries` | Negative controls, Cargo workspace graph and source scan |
 | Both of the above | `pnpm run ci:core` | Fast development feedback only |
-| Contract or client changes | `pnpm run check` | Public boundary, dependency rules, contracts, code generation, Windows package integrity and TypeScript |
+| Contract or client changes | `pnpm run check` | Public boundary, dependency rules, contracts, code generation, build isolation, Windows package integrity and TypeScript |
 | Integration or packaging | `pnpm run ci:local` | Full Rust workspace, installer, all three Python projects and repository checks |
 | Include the Desktop frontend | `pnpm run ci:full` | Local CI with an additional frontend build |
 
@@ -38,7 +38,7 @@ directly. Cargo still needs the locked Rust dependencies and native build tools.
 ```powershell
 node --test scripts/workspace-rules.test.mjs
 node scripts/check-boundaries.mjs
-cargo test-core
+node scripts/test-core.mjs
 ```
 
 [Local CI](../../scripts/local-ci.ps1) checks for the installed pnpm manifest,
@@ -52,6 +52,31 @@ directly on a new checkout, prepare that interpreter first.
 powershell -NoProfile -ExecutionPolicy Bypass -File setup-memory-worker.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-rust.ps1
 ```
+
+## Keep checkouts independent
+
+A shared Cargo directory can reuse a test executable from another checkout
+when package names, source paths and timestamps match. The
+[focused launcher](../../scripts/test-core.mjs), [Rust gate](../../scripts/check-rust.ps1),
+contract generator and Windows packager use the same
+[Cargo template](../../scripts/cargo-output.toml). Cargo resolves the
+[workspace path key](https://doc.rust-lang.org/cargo/reference/config.html#buildbuild-dir).
+Both intermediate files and final binaries go under `ep-ci/<key>` inside
+the effective target directory. Set `CARGO_TARGET_DIR` to keep that cache
+on another drive. Allow space for one build per checkout.
+
+The [installer check](../../scripts/test-install-egopulse.ps1) receives the
+debug path selected for that build. Packaging copies the matching release
+binaries. Run `pnpm run check:build-isolation` to exercise both launchers.
+The [regression](../../scripts/test-cargo-output.ps1) builds two same-name
+projects against one cache. For each project it checks that the launchers
+agree on the output path and both debug and release binaries produce that
+project's own result.
+
+Direct Cargo commands such as `cargo test-core` use your own Cargo settings.
+Keep their target and build directories private to one checkout. A workspace
+path key identifies a location. The CI report separately binds the commit
+and clean working tree. Recreate a cache if you replace a checkout in place.
 
 ## Push and integration
 

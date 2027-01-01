@@ -69,7 +69,8 @@ Use the commit in `BUILD-METADATA.json` to identify an unsigned candidate.
 
 Use the [pinned Rust toolchain](rust-toolchain.toml). On Windows the
 SQLCipher build needs Visual C++ build tools and Perl for vendored OpenSSL.
-For a focused Rust run without a Python environment, run `cargo test-core`.
+For a focused Rust run without Python, use `cargo test-core` with a local
+target or [isolate shared caches](docs/engineering/local-ci-cd.md#keep-checkouts-independent).
 
 For repository checks, install Node.js 24 and the pnpm version in
 [package.json](package.json). The integration gates also need uv and the

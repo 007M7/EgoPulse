@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 . (Join-Path $PSScriptRoot 'windows-package-integrity.ps1')
-. (Join-Path $PSScriptRoot 'ci-evidence.ps1')
+. (Join-Path $PSScriptRoot 'cargo-output.ps1')
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Set-Location -LiteralPath $repoRoot
@@ -75,6 +75,7 @@ if (-not [string]::IsNullOrWhiteSpace($CiEvidencePath)) {
 # Phase 1 ships the shared kernel through agentosd, CLI and TUI. Desktop is a
 # later vertical; keep an explicit opt-in for a future desktop candidate so
 # the first release does not accidentally claim desktop feature completeness.
+$layout = Get-EgoPulseCargoLayout -Cargo $cargo
 $cargoArguments = @(
     'build',
     '--release',
@@ -82,7 +83,7 @@ $cargoArguments = @(
     '-p', 'egopulse-agentosd',
     '-p', 'egopulse-cli',
     '-p', 'egopulse-tui'
-)
+) + $layout.Options
 if ($IncludeDesktop) {
     Invoke-External pnpm --filter '@egopulse/desktop' run build
     $cargoArguments += @('-p', 'egopulse-desktop')
@@ -118,7 +119,7 @@ if ($IncludeDesktop) {
     $binaries += 'egopulse-desktop.exe'
 }
 foreach ($binary in $binaries) {
-    $source = Join-Path $repoRoot "target/release/$binary"
+    $source = Join-Path $layout.Binaries "release/$binary"
     if (-not (Test-Path -LiteralPath $source)) {
         throw "Expected release binary is missing: $source"
     }
