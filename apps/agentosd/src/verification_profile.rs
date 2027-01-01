@@ -53,7 +53,7 @@ impl RepositoryCheckerRole {
         }
     }
 
-    const fn checker_id(self) -> &'static str {
+    pub(crate) const fn checker_id(self) -> &'static str {
         match self {
             Self::Scope => "agentosd.repository-scope-checker",
             Self::Tests => "agentosd.repository-tests-checker",

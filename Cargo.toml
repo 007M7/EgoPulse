@@ -25,6 +25,7 @@ members = [
   "crates/verification-authority",
   "crates/founder-verdict-authority",
   "crates/policy-decision-authority",
+  "tools/acp-test-peer",
   "tools/contract-rust-codegen"
 ]
 

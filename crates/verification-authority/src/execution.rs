@@ -8,7 +8,7 @@ use crate::{
 };
 use egopulse_domain_contracts::v01::egopulse::common::v1::CommandMetadata;
 use egopulse_domain_contracts::v01::egopulse::verification::v1::{
-    CheckerProfile, CompleteVerificationCommand, HoldVerificationCommand,
+    CheckerAssuranceClass, CheckerProfile, CompleteVerificationCommand, HoldVerificationCommand,
     RecordCriterionResultCommand, StartVerificationRunCommand, UnverifiedReason,
     VerificationArtifact, VerificationCommand, VerificationProvenance, VerificationRequest,
     VerificationStatus, verification_command,
@@ -243,6 +243,11 @@ where
                 profile.checker_profile_id == plan.mapper_policy.checker_profile_ref.contract_id
             })
             .ok_or(GovernedVerificationExecutionError::CheckerProfileNotFound)?;
+        if plan.mapper_policy.positive_acceptance
+            && profile.assurance_class != CheckerAssuranceClass::Deterministic as i32
+        {
+            return Err(GovernedVerificationExecutionError::InvalidPlan);
+        }
         let identity = GovernedVerificationBatchPlan {
             verification_request_id: plan.verification_request_id.clone(),
             verification_run_id: plan.verification_run_id.clone(),
@@ -651,9 +656,14 @@ where
                 profile_refs.push(reference.clone());
             }
             let principal = AuthenticatedVerificationPrincipal {
-                kind: if !legacy && mapped.criterion_result.assurance_class
-                    == egopulse_domain_contracts::v01::egopulse::verification::v1::CheckerAssuranceClass::Deterministic as i32
-                    { VerificationPrincipalKind::DeterministicChecker } else { VerificationPrincipalKind::SegoChecker },
+                kind: if !legacy
+                    && mapped.criterion_result.assurance_class
+                        == CheckerAssuranceClass::Deterministic as i32
+                {
+                    VerificationPrincipalKind::DeterministicChecker
+                } else {
+                    VerificationPrincipalKind::SegoChecker
+                },
                 principal_id: format!("sego-checker:{}", reference.contract_id),
                 authenticated: true,
                 checker_profile_id: Some(reference.contract_id.clone()),
@@ -833,6 +843,7 @@ fn validate_plan(
         || plan.execution_id.trim().is_empty()
         || plan.working_directory.as_os_str().is_empty()
         || plan.verification_artifact_id.trim().is_empty()
+        || !plan.mapper_policy.supports_review_contract()
         || plan.mapper_policy.criterion_id.trim().is_empty()
         || plan.mapper_policy.raw_output_artifact_id.trim().is_empty()
         || plan

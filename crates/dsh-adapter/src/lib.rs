@@ -210,8 +210,8 @@ impl DshAcpDriver {
         let model = request.model.clone();
         let mut prompt_delivery_started = false;
         let mut result = timeout(request.timeout, async {
-            self.ensure_session(&request.working_directory).await?;
-            let session = self.session.as_mut().expect("fresh session");
+            // The bounded future owns this process, including on timeout.
+            let mut session = DshSession::open(&self.config, &request.working_directory).await?;
             let request_id = session.next_request_id;
             let prompt = format!(
                 "{}\nReturn one JSON object matching this schema, without tools:\n{}",
@@ -293,8 +293,6 @@ impl DshAcpDriver {
         if prompt_delivery_started && let Err(error) = &mut result {
             error.certainty = DriverErrorCertainty::DeliveryUnknown;
         }
-        // The governed process drop kills descendants on every exit path.
-        self.session.take();
         result
     }
 
@@ -309,18 +307,17 @@ impl DshAcpDriver {
     pub async fn probe_session(&self) -> Result<DshSessionProbeResult, DriverError> {
         probe_session(&self.config).await
     }
+}
 
-    async fn ensure_session(&mut self, working_directory: &Path) -> Result<(), DriverError> {
-        if self.session.is_some() {
-            return Ok(());
-        }
-        let mut process = spawn_process(&self.config).await?;
+impl DshSession {
+    async fn open(config: &DshAcpConfig, working_directory: &Path) -> Result<Self, DriverError> {
+        let mut process = spawn_process(config).await?;
         let initialize = acp::initialize_request(env!("CARGO_PKG_VERSION"));
         write_json_value(&mut process, &initialize, "DSH_ACP_INITIALIZE_WRITE_FAILED").await?;
         let initialize_bytes = serde_json::to_vec(&initialize).unwrap_or_default();
         let initialize_raw = read_json_line(
             &mut process,
-            self.config.request_timeout,
+            config.request_timeout,
             "DSH_ACP_INITIALIZE_TIMEOUT",
             "DSH_ACP_INITIALIZE_READ_FAILED",
             &initialize_bytes,
@@ -332,7 +329,7 @@ impl DshAcpDriver {
             })?;
         if !matches!(
             initialize_message,
-            DshAcpMessage::Response(DshAcpResponse::Result { .. })
+            DshAcpMessage::Response(DshAcpResponse::Result { id, .. }) if id == initialize["id"]
         ) {
             return Err(driver_error(
                 "DSH_ACP_INITIALIZE_REJECTED",
@@ -350,7 +347,7 @@ impl DshAcpDriver {
         .await?;
         let session_raw = read_json_line(
             &mut process,
-            self.config.request_timeout,
+            config.request_timeout,
             "DSH_ACP_SESSION_NEW_TIMEOUT",
             "DSH_ACP_SESSION_NEW_READ_FAILED",
             &session_bytes,
@@ -359,15 +356,17 @@ impl DshAcpDriver {
         let session_id = match acp::parse_message(session_raw.as_bytes()).map_err(|detail| {
             driver_error("DSH_ACP_SESSION_NEW_INVALID_MESSAGE", detail.as_bytes())
         })? {
-            DshAcpMessage::Response(DshAcpResponse::Result { result, .. }) => {
-                if !self.config.select_session_model {
-                    validate_required_session_model(&result, self.config.required_model.as_deref())
+            DshAcpMessage::Response(DshAcpResponse::Result { id, result })
+                if id == session_request["id"] =>
+            {
+                if !config.select_session_model {
+                    validate_required_session_model(&result, config.required_model.as_deref())
                         .map_err(|code| driver_error(code, session_raw.as_bytes()))?;
                 }
                 result
                     .get("sessionId")
                     .and_then(Value::as_str)
-                    .filter(|value| !value.is_empty())
+                    .filter(|value| !value.trim().is_empty())
                     .map(str::to_owned)
                     .ok_or_else(|| {
                         driver_error("DSH_ACP_SESSION_ID_MISSING", session_raw.as_bytes())
@@ -381,9 +380,8 @@ impl DshAcpDriver {
             }
         };
         let mut next_request_id = 3;
-        if self.config.select_session_model {
-            let required_model = self
-                .config
+        if config.select_session_model {
+            let required_model = config
                 .required_model
                 .as_deref()
                 .filter(|model| !model.trim().is_empty())
@@ -403,8 +401,7 @@ impl DshAcpDriver {
             )
             .await?;
             let selection_raw =
-                read_response_for_id(&mut process, self.config.request_timeout, next_request_id)
-                    .await?;
+                read_response_for_id(&mut process, config.request_timeout, next_request_id).await?;
             let selection_result =
                 match acp::parse_message(selection_raw.as_bytes()).map_err(|detail| {
                     driver_error("DSH_ACP_SESSION_MODEL_INVALID_MESSAGE", detail.as_bytes())
@@ -421,24 +418,28 @@ impl DshAcpDriver {
                 .map_err(|code| driver_error(code, selection_raw.as_bytes()))?;
             next_request_id = next_request_id.saturating_add(1);
         }
-        self.session = Some(DshSession {
+        Ok(Self {
             process,
             next_request_id,
             native_session_ref: session_id,
             established_evidence: session_raw.into_bytes(),
-        });
-        Ok(())
+        })
     }
 }
 
 impl NativeHarnessDriver for DshAcpDriver {
     fn is_dispatch_ready(&self) -> bool {
-        self.pending_approvals.is_empty()
-            && self.active.as_ref().is_none_or(|active| {
-                self.terminal_dispatch_id.as_deref() == Some(active.dispatch_id.as_str())
-                    && (self.completed_dispatch_id.as_deref() != Some(active.dispatch_id.as_str())
-                        || active.output_candidate_taken)
-            })
+        if !self.pending_approvals.is_empty() {
+            return false;
+        }
+        let Some(active) = &self.active else {
+            // An installed session without a committed dispatch can mean the
+            // prompt write was interrupted. Its outcome requires reconciliation.
+            return self.session.is_none();
+        };
+        self.terminal_dispatch_id.as_deref() == Some(active.dispatch_id.as_str())
+            && (self.completed_dispatch_id.as_deref() != Some(active.dispatch_id.as_str())
+                || active.output_candidate_taken)
     }
 
     fn probe<'a>(
@@ -457,10 +458,16 @@ impl NativeHarnessDriver for DshAcpDriver {
             if !self.is_dispatch_ready() {
                 return Err(dependency_error("DSH_ACP_ACTIVE_DISPATCH_EXISTS"));
             }
-            self.ensure_session(&material.workspace_root).await?;
+            // session/new binds a workspace and a conversation. Even when
+            // two tasks share a path, the next dispatch needs its own model
+            // check and session acknowledgement. Durable replay stays on Edge.
+            self.session = None;
+            self.active = None;
+            self.terminal_dispatch_id = None;
+            self.completed_dispatch_id = None;
+            self.session = Some(DshSession::open(&self.config, &material.workspace_root).await?);
             let session = self.session.as_mut().expect("session initialized");
             let request_id = session.next_request_id;
-            session.next_request_id = session.next_request_id.saturating_add(1);
             let request = acp::session_prompt_request(
                 request_id,
                 &session.native_session_ref,
@@ -487,8 +494,6 @@ impl NativeHarnessDriver for DshAcpDriver {
                 output_candidate_taken: false,
                 pending_session_ack: Some(established_evidence),
             });
-            self.terminal_dispatch_id = None;
-            self.completed_dispatch_id = None;
             Ok(DriverDelivery {
                 native_request_ref: format!("dsh-acp-jsonrpc:{request_id}"),
                 native_session_ref,

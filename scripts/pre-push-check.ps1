@@ -8,6 +8,8 @@ Set-Location -LiteralPath $repoRoot
 
 & git diff --check
 if ($LASTEXITCODE -ne 0) { throw 'Git diff check failed' }
+& git diff --cached --check
+if ($LASTEXITCODE -ne 0) { throw 'Staged Git diff check failed' }
 
 & pnpm run check
 if ($LASTEXITCODE -ne 0) { throw 'Fast pre-push contract and TypeScript checks failed' }

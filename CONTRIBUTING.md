@@ -13,9 +13,12 @@ Technical choices must state why they fit EgoPulse constraints, what alternative
 
 ## Rust and SQLCipher checks
 
-Run the repository Rust gate through:
+Use `cargo test-core` for a focused check before installing the Python Workers.
+The full Rust gate also runs integration tests that launch the locked
+Memory Worker. Prepare the interpreter on a fresh checkout.
 
 ```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File setup-memory-worker.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-rust.ps1
 ```
 
@@ -31,4 +34,7 @@ The SQLCipher build uses vendored OpenSSL and therefore requires Perl plus the V
 
 ## Local delivery gates
 
-Run `pnpm run ci:local` for the full local CI gate. Run `pnpm run cd:local` only when a commit-bound Windows release candidate is needed. See [Local CI/CD and repository classification](docs/engineering/local-ci-cd.md).
+Run `pnpm run ci:local` for integration, including all three Workers. Use
+`pnpm run ci:full` to add the Desktop frontend build. Reserve `pnpm run cd:local`
+for a commit-bound Windows release candidate. See [CI profiles, packaging
+and repository classification](docs/engineering/local-ci-cd.md).

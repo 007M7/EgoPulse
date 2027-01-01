@@ -10,6 +10,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 . (Join-Path $PSScriptRoot 'windows-package-integrity.ps1')
+. (Join-Path $PSScriptRoot 'ci-evidence.ps1')
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Set-Location -LiteralPath $repoRoot
@@ -52,21 +53,23 @@ if (-not $perlCommand) {
     }
 }
 
-$head = (& git rev-parse HEAD).Trim()
-if ($LASTEXITCODE -ne 0) { throw 'Unable to resolve the current Git commit' }
-$status = @(& git status --porcelain)
-if ($status.Count -gt 0) {
+$source = Get-EgoPulseSourceState
+$head = $source.Commit
+if ($source.Dirty) {
     throw 'Windows packaging requires a clean worktree so the candidate maps to one exact commit'
 }
+$target = Get-EgoPulseBuildTarget
+if ($target -cne 'x86_64-pc-windows-msvc') { throw 'Windows packaging requires a native Windows x64 MSVC host' }
 
 $evidence = $null
 $resolvedEvidencePath = $null
+if ($CiProvider -eq 'local' -and [string]::IsNullOrWhiteSpace($CiEvidencePath)) {
+    throw 'Local packaging requires CI evidence'
+}
 if (-not [string]::IsNullOrWhiteSpace($CiEvidencePath)) {
     $resolvedEvidencePath = (Resolve-Path -LiteralPath $CiEvidencePath).Path
     $evidence = Get-Content -LiteralPath $resolvedEvidencePath -Raw -Encoding utf8 | ConvertFrom-Json
-    if ($evidence.status -ne 'passed' -or $evidence.commit -ne $head -or $evidence.worktree_dirty_at_start) {
-        throw 'CI evidence must be successful, clean, and match the exact candidate commit'
-    }
+    Assert-EgoPulseLocalCiEvidence -Evidence $evidence -Commit $head -Target $target -IncludeDesktop:$IncludeDesktop
 }
 
 # Phase 1 ships the shared kernel through agentosd, CLI and TUI. Desktop is a

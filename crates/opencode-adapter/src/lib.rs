@@ -273,6 +273,10 @@ fn read_only_error(code: &str) -> DriverError {
 }
 
 impl NativeHarnessDriver for OpenCodeAcpDriver {
+    fn is_dispatch_ready(&self) -> bool {
+        self.inner.is_dispatch_ready()
+    }
+
     fn probe<'a>(
         &'a mut self,
         request: &'a ProbeHarnessRequest,

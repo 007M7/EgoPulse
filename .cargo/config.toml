@@ -1,0 +1,26 @@
+# Fast feedback without a Worker environment. This does not produce release
+# evidence. The full workspace gate still discovers every integration target.
+[alias]
+test-core = [
+    "test", "--locked", "--workspace", "--lib", "--bins",
+    "--exclude", "egopulse-desktop",
+    "--exclude", "egopulse-tui",
+    "--exclude", "egopulse-contract-rust-codegen",
+    "--test", "config_check",
+    "--test", "read_only_cognition",
+    "--test", "dispatch_isolation",
+    "--test", "task_authority_g4_02",
+    "--test", "task_recovery_and_cancellation_g4_12",
+    "--test", "memory_authority",
+    "--test", "collaboration_control_g4_03",
+    "--test", "artifact_authority_g4_05",
+    "--test", "verification_authority_g4_06",
+    "--test", "verification_lifecycle_reconciliation",
+    "--test", "verification_intake_g4_10",
+    "--test", "verification_capture_g4_11",
+    "--test", "policy_decision_g4_07a",
+    "--test", "founder_verdict_g4_07",
+    "--test", "task_verdict_g4_07",
+    "--test", "task_verdict_recovery_g4_07",
+    "--", "--test-threads=1",
+]

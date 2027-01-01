@@ -5,17 +5,22 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'ci-evidence.ps1')
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Set-Location -LiteralPath $repoRoot
 $env:CI = 'true'
-$env:UV_CACHE_DIR = Join-Path $repoRoot '.cache/uv'
+if ([string]::IsNullOrWhiteSpace($env:UV_CACHE_DIR)) {
+    $env:UV_CACHE_DIR = Join-Path $repoRoot '.cache/uv'
+}
 
 $steps = [System.Collections.Generic.List[object]]::new()
 $startedAt = [DateTimeOffset]::UtcNow
-$head = (& git rev-parse HEAD).Trim()
-if ($LASTEXITCODE -ne 0) { throw 'Unable to resolve the current Git commit' }
-$dirty = @(& git status --porcelain).Count -gt 0
+$source = Get-EgoPulseSourceState
+$head = $source.Commit
+$dirty = $source.Dirty
+$target = Get-EgoPulseBuildTarget
+$profileName = if ($IncludeDesktop) { 'full' } else { 'local' }
 
 function Invoke-External {
     param(
@@ -78,13 +83,20 @@ function Write-Evidence {
     )
 
     $finishedAt = [DateTimeOffset]::UtcNow
+    $finish = Get-EgoPulseSourceState
+    if ($Status -eq 'passed' -and $finish.Commit -cne $head) {
+        throw 'HEAD changed during local CI. Run the gate again on a stable revision.'
+    }
     $evidenceRoot = Join-Path $repoRoot $EvidenceDirectory
     New-Item -ItemType Directory -Force -Path $evidenceRoot | Out-Null
     $report = [ordered]@{
-        schema_version = 1
+        schema_version = 2
         status = $Status
+        profile = $profileName
+        target_triple = $target
         commit = $head
         worktree_dirty_at_start = $dirty
+        worktree_dirty_at_finish = $finish.Dirty
         started_at = $startedAt.ToString('o')
         finished_at = $finishedAt.ToString('o')
         duration_ms = [long]($finishedAt - $startedAt).TotalMilliseconds
@@ -93,7 +105,7 @@ function Write-Evidence {
         failure = $Failure
     }
     $json = $report | ConvertTo-Json -Depth 8
-    $stamp = $startedAt.ToString('yyyyMMddTHHmmssZ')
+    $stamp = $startedAt.ToString('yyyyMMddTHHmmssfffZ')
     $shortHead = $head.Substring(0, 12)
     Set-Content -LiteralPath (Join-Path $evidenceRoot "$stamp-$shortHead.json") -Value $json -Encoding utf8
     Set-Content -LiteralPath (Join-Path $evidenceRoot 'latest.json') -Value $json -Encoding utf8
@@ -102,6 +114,7 @@ function Write-Evidence {
 try {
     Invoke-GateStep 'git-diff-integrity' {
         Invoke-External git diff --check
+        Invoke-External git diff --cached --check
     }
 
     Invoke-GateStep 'locked-node-manifest' {
@@ -130,6 +143,13 @@ try {
         Write-Output 'local_ci_step=skipped name=desktop-frontend reason=phase-one-cli-tui-scope'
     }
 
+    # Rust integration targets launch the locked Worker. Create its
+    # interpreter first, including on a checkout with no existing .venv.
+    Invoke-GateStep 'python-memory-rag' {
+        Invoke-External uv sync --project workers/memory-rag --frozen
+        Invoke-External uv run --project workers/memory-rag --frozen pytest workers/memory-rag --rootdir workers/memory-rag
+    }
+
     Invoke-GateStep 'rust-workspace' {
         & (Join-Path $PSScriptRoot 'check-rust.ps1')
         if ($LASTEXITCODE -ne 0) { throw "Rust gate failed with exit code $LASTEXITCODE" }
@@ -145,13 +165,8 @@ try {
         Invoke-External uv run --project workers/contract-bindings --frozen pytest workers/contract-bindings --rootdir workers/contract-bindings
     }
 
-    Invoke-GateStep 'python-memory-rag' {
-        Invoke-External uv sync --project workers/memory-rag --frozen
-        Invoke-External uv run --project workers/memory-rag --frozen pytest workers/memory-rag --rootdir workers/memory-rag
-    }
-
     Write-Evidence -Status 'passed' -Failure $null
-    Write-Output "local_ci=passed commit=$head dirty_at_start=$dirty"
+    Write-Output "local_ci=passed commit=$head dirty_at_start=$dirty profile=$profileName target=$target"
 } catch {
     Write-Evidence -Status 'failed' -Failure $_.Exception.Message
     Write-Error $_

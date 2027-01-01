@@ -14461,6 +14461,9 @@ async fn r9c_real_daemon_cli_and_tui_share_one_governed_harness_content_stream()
     fs::remove_dir_all(&root).expect("remove R-9C C5 fixture root");
 }
 
+#[path = "c5_00_daemon_fixture/memory_replacement.rs"]
+mod memory_replacement;
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn m13_real_daemon_cli_tui_dispatch_and_restart_preserve_one_memory_pair() {
     const MEMORY_TEXT: &str = "EgoPulse governed Memory is Founder accepted.";
